@@ -108,37 +108,58 @@ def authenticate_request():
     g.current_user = user
 
 
+
 @app.post("/register")
 def register():
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
-        return jsonify({"error": "Username and password are required"}), 400
+        return jsonify({"error": "Username, email and password required"}), 400
 
     username = data.get("username")
+    email = data.get("email")
     password = data.get("password")
 
     if not isinstance(username, str) or not username.strip():
         return jsonify({"error": "Username is required"}), 400
 
+    if not isinstance(email, str) or not email.strip():
+        return jsonify({"error": "Email is required"}), 400
+
+    email = email.strip().lower()
+
+    if email.count("@") != 1 or not all(email.split("@")):
+        return jsonify({"error": "Invalid email"}), 400
+
     if not isinstance(password, str) or not password.strip():
         return jsonify({"error": "Password is required"}), 400
 
     username = username.strip()
-    password_hash = generate_password_hash(password, method="pbkdf2:sha256:600000")
+
+    password_hash = generate_password_hash(
+        password,
+        method="pbkdf2:sha256:600000"
+    )
+
     db = get_db()
 
     try:
         db.execute(
-            "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-            (username, password_hash),
+            "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
+            (username, email, password_hash)
         )
         db.commit()
+
     except sqlite3.IntegrityError:
         db.rollback()
-        return jsonify({"error": "Username already exists"}), 409
+        return jsonify({
+            "error": "Username or email already exists"
+        }), 409
 
-    return jsonify({"message": "User registered successfully"}), 201
+    return jsonify({
+        "message": "User registered successfully"
+    }), 201
+
 
 @app.post("/login")
 def login():
