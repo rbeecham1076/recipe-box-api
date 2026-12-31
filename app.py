@@ -47,6 +47,67 @@ def recipe_to_dict(row):
         "is_public": bool(row["is_public"]),
     }
 
+
+@app.before_request
+def authenticate_request():
+    g.current_user = None
+
+    recipe_routes = (
+        "list_recipes",
+        "get_recipe",
+        "create_recipe",
+        "update_recipe",
+        "delete_recipe",
+    )
+
+    protected_routes = (
+        "create_recipe",
+        "update_recipe",
+        "delete_recipe",
+    )
+
+    if request.endpoint not in recipe_routes:
+        return
+
+    header = request.headers.get("Authorization", "")
+
+    if not header:
+        if request.endpoint in protected_routes:
+            return jsonify({"error": "Authentication required"}), 401
+        return
+
+    parts = header.split()
+
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return jsonify({"error": "Invalid authentication token"}), 401
+
+    try:
+        claims = jwt.decode(
+            parts[1],
+            JWT_SECRET,
+            algorithms=["HS256"],
+            options={"require": ["sub", "iat", "exp"]}
+        )
+
+        user_id = int(claims["sub"])
+
+        if not 0 < user_id <= 2**63 - 1:
+            raise ValueError("Invalid user ID")
+
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        return jsonify({"error": "Invalid authentication token"}), 401
+
+    user = get_db().execute(
+        "SELECT id, username FROM users WHERE id = ?",
+        (user_id,),
+    ).fetchone()
+
+    if user is None:
+        return jsonify({"error": "Invalid authentication token"}), 401
+
+    g.current_user = user
+
+
 @app.post("/register")
 def register():
     data = request.get_json(silent=True)
