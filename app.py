@@ -5,9 +5,19 @@ and it trusts everyone. There is no authentication and no authorization yet.
 That is the point: you will add both, lesson by lesson, in Units 2 and 3.
 """
 
+import os
+from datetime import datetime, timedelta, timezone
+import jwt
+from dotenv import load_dotenv
 import sqlite3
 from flask import Flask, g, jsonify, request
 from werkzeug.security import generate_password_hash, check_password_hash
+load_dotenv()
+JWT_SECRET = os.environ.get("JWT_SECRET")
+
+if not JWT_SECRET:
+    raise RuntimeError("JWT_SECRET must be configured")
+
 DATABASE = "recipes.db"
 
 app = Flask(__name__)
@@ -90,7 +100,22 @@ def login():
     if user is None or not check_password_hash(user["password_hash"], password):
         return jsonify({"error": "Invalid username or password"}), 401
 
-    return jsonify({"message": "Login successful"}), 200
+    now = datetime.now(timezone.utc)
+
+    token = jwt.encode(
+        {
+            "sub": str(user["id"]),
+            "iat": now,
+            "exp": now + timedelta(hours=1),
+        },
+        JWT_SECRET,
+        algorithm="HS256",
+    )
+
+    return jsonify({
+        "message": "Login successful",
+        "token": token
+    }), 200
 
 
 @app.get("/")
