@@ -1,1 +1,3 @@
 - `GET /recipes` — I was able to view both public and private recipes without being logged in, exposing data that should have been restricted.
+- `PATCH /recipes/3` — I was able to update the title of a private recipe without logging in. A follow-up GET request confirmed that the unauthorized change was saved.
+- `DELETE /recipes/2` — I was able to delete an existing recipe without logging in. A follow-up GET for `/recipes/2` returned 404 and the recipe list no longer included id 2.
