@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS recipes (
     title TEXT NOT NULL UNIQUE,
     ingredients TEXT NOT NULL,
     instructions TEXT NOT NULL DEFAULT '',
-    is_public INTEGER NOT NULL DEFAULT 1
+    is_public INTEGER NOT NULL DEFAULT 1,
+    owner_id INTEGER REFERENCES users(id)
 );
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
@@ -40,6 +41,19 @@ SEED = [
 
 connection = sqlite3.connect("recipes.db")
 connection.executescript(SCHEMA)
+
+columns = {
+    row[1]
+    for row in connection.execute("PRAGMA table_info(recipes)")
+}
+
+if "owner_id" not in columns:
+    connection.execute(
+        "ALTER TABLE recipes ADD COLUMN owner_id INTEGER REFERENCES users(id)"
+    )
+    connection.commit()
+    print("Recipe ownership column added.")
+
 existing = connection.execute("SELECT COUNT(*) FROM recipes").fetchone()[0]
 if existing == 0:
     connection.executemany(

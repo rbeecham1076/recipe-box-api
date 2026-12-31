@@ -184,87 +184,186 @@ def hello():
     return jsonify({"message": "Recipe Box API", "recipes": "/recipes"})
 
 
+
+def current_user_id():
+    return g.current_user["id"] if g.current_user is not None else None
+
+
+def can_view_recipe(row):
+    user_id = current_user_id()
+
+    return bool(row["is_public"]) or (
+        user_id is not None and row["owner_id"] == user_id
+    )
+
+
+def recipe_write_error(recipe_id):
+    row = get_db().execute(
+        "SELECT * FROM recipes WHERE id = ?",
+        (recipe_id,)
+    ).fetchone()
+
+    if row is None or not can_view_recipe(row):
+        return jsonify({"error": "recipe not found"}), 404
+
+    if row["owner_id"] != current_user_id():
+        return jsonify({"error": "Forbidden"}), 403
+
+    return None
+
+
 @app.get("/recipes")
 def list_recipes():
-    rows = get_db().execute("SELECT * FROM recipes ORDER BY id").fetchall()
-    return jsonify([recipe_to_dict(r) for r in rows])
+    rows = get_db().execute(
+        "SELECT * FROM recipes "
+        "WHERE is_public = 1 OR owner_id = ? ORDER BY id",
+        (current_user_id(),)
+    ).fetchall()
+
+    return jsonify([recipe_to_dict(row) for row in rows])
 
 
 @app.get("/recipes/<int:recipe_id>")
 def get_recipe(recipe_id):
     row = get_db().execute(
-        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
+        "SELECT * FROM recipes WHERE id = ?",
+        (recipe_id,)
     ).fetchone()
-    if row is None:
+
+    if row is None or not can_view_recipe(row):
         return jsonify({"error": "recipe not found"}), 404
+
     return jsonify(recipe_to_dict(row))
 
 
 @app.post("/recipes")
 def create_recipe():
     data = request.get_json(silent=True)
-    if not data or not data.get("title") or not data.get("ingredients"):
-        return jsonify({"error": "title and ingredients are required"}), 400
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "JSON body required"}), 400
+
+    for field in ("title", "ingredients"):
+        if not isinstance(data.get(field), str) or not data[field].strip():
+            return jsonify({"error": "title and ingredients are required"}), 400
+
+    if not isinstance(data.get("instructions", ""), str):
+        return jsonify({"error": "Invalid instructions"}), 400
+
+    if not isinstance(data.get("is_public", True), bool):
+        return jsonify({"error": "Invalid visibility"}), 400
+
     db = get_db()
+
     try:
         cur = db.execute(
-            "INSERT INTO recipes (title, ingredients, instructions, is_public)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO recipes "
+            "(title, ingredients, instructions, is_public, owner_id)"
+            " VALUES (?, ?, ?, ?, ?)",
             (
                 data["title"],
                 data["ingredients"],
                 data.get("instructions", ""),
-                1 if data.get("is_public", True) else 0,
+                int(data.get("is_public", True)),
+                current_user_id(),
             ),
         )
         db.commit()
+
     except sqlite3.IntegrityError:
-        return jsonify({"error": "a recipe with that title already exists"}), 409
+        db.rollback()
+        return jsonify({"error": "Recipe title already exists"}), 409
+
     row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?", (cur.lastrowid,)
+        "SELECT * FROM recipes WHERE id = ?",
+        (cur.lastrowid,)
     ).fetchone()
+
     return jsonify(recipe_to_dict(row)), 201
 
 
 @app.patch("/recipes/<int:recipe_id>")
 def update_recipe(recipe_id):
+    error = recipe_write_error(recipe_id)
+
+    if error is not None:
+        return error
+
     data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"error": "a JSON body is required"}), 400
-    fields, values = [], []
+
+    if not isinstance(data, dict) or not data:
+        return jsonify({"error": "JSON body required"}), 400
+
+    fields = []
+    values = []
+
     for column in ("title", "ingredients", "instructions"):
         if column in data:
+            if not isinstance(data[column], str):
+                return jsonify({"error": "Invalid field value"}), 400
+
+            if column in ("title", "ingredients") and not data[column].strip():
+                return jsonify({"error": "Invalid field value"}), 400
+
             fields.append(f"{column} = ?")
             values.append(data[column])
+
     if "is_public" in data:
+        if not isinstance(data["is_public"], bool):
+            return jsonify({"error": "Invalid visibility"}), 400
+
         fields.append("is_public = ?")
-        values.append(1 if data["is_public"] else 0)
+        values.append(int(data["is_public"]))
+
     if not fields:
         return jsonify({"error": "nothing to update"}), 400
-    values.append(recipe_id)
+
+    values.extend([recipe_id, current_user_id()])
+
     db = get_db()
+
     try:
         cur = db.execute(
-            f"UPDATE recipes SET {', '.join(fields)} WHERE id = ?", values
+            f"UPDATE recipes SET {', '.join(fields)} "
+            "WHERE id = ? AND owner_id = ?",
+            values
         )
         db.commit()
+
     except sqlite3.IntegrityError:
-        return jsonify({"error": "a recipe with that title already exists"}), 409
+        db.rollback()
+        return jsonify({"error": "Recipe title already exists"}), 409
+
     if cur.rowcount == 0:
         return jsonify({"error": "recipe not found"}), 404
+
     row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
+        "SELECT * FROM recipes WHERE id = ?",
+        (recipe_id,)
     ).fetchone()
+
     return jsonify(recipe_to_dict(row))
 
 
 @app.delete("/recipes/<int:recipe_id>")
 def delete_recipe(recipe_id):
+    error = recipe_write_error(recipe_id)
+
+    if error is not None:
+        return error
+
     db = get_db()
-    cur = db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
+
+    cur = db.execute(
+        "DELETE FROM recipes WHERE id = ? AND owner_id = ?",
+        (recipe_id, current_user_id())
+    )
+
     db.commit()
+
     if cur.rowcount == 0:
         return jsonify({"error": "recipe not found"}), 404
+
     return "", 204
 
 
