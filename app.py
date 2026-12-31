@@ -68,6 +68,31 @@ def register():
         return jsonify({"error": "Username already exists"}), 409
 
     return jsonify({"message": "User registered successfully"}), 201
+
+@app.post("/login")
+def login():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid username or password"}), 401
+
+    username = data.get("username")
+    password = data.get("password")
+
+    if not isinstance(username, str) or not isinstance(password, str):
+        return jsonify({"error": "Invalid username or password"}), 401
+
+    user = get_db().execute(
+        "SELECT * FROM users WHERE username = ?",
+        (username.strip(),),
+    ).fetchone()
+
+    if user is None or not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "Invalid username or password"}), 401
+
+    return jsonify({"message": "Login successful"}), 200
+
+
 @app.get("/")
 def hello():
     return jsonify({"message": "Recipe Box API", "recipes": "/recipes"})
