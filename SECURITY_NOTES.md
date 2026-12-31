@@ -1,0 +1,1 @@
+- `GET /recipes` — I was able to view both public and private recipes without being logged in, exposing data that should have been restricted.
