@@ -196,6 +196,10 @@ def login():
 
     return jsonify({
         "message": "Login successful",
+        "user": {
+            "id": user["id"],
+            "username": user["username"]
+        },
         "token": token
     }), 200
 
